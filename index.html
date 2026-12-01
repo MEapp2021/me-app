@@ -515,7 +515,10 @@ async function login(id) {
     S.auth = j.data;
     try { localStorage.setItem('medash_auth', JSON.stringify(j.data)); localStorage.removeItem('medash_lock'); } catch (e) { }
     S.busy = false;
-    await loadApi(false);
+    if (j.model) {
+      // ログインの返事に画面用データが入っている（v3.2〜）。もう一度呼ばずにすぐ表示する
+      setLinks(j.links); setModel(j.model, 'api', '集約データ'); S.error = ''; render();
+    } else await loadApi(false);
   } catch (e) {
     const n = (lk.n || 0) + 1;
     try { localStorage.setItem('medash_lock', JSON.stringify(n >= 5 ? { n: 0, until: Date.now() + 10 * 60000 } : { n, until: 0 })); } catch (er) { }
@@ -670,7 +673,7 @@ function render() {
   if (API_URL && !S.auth && S.source !== 'excel' && S.source !== 'local') { main.innerHTML = loginView(); drawer(null); const i = $('#loginId'); if (i && !S.busy) i.focus(); return; }
   if (!S.model) {
     main.innerHTML = `${topBar(null)}${S.error ? `<div class="banner err">${esc(S.error)}</div>` : ''}
-      <div class="card"><h2>データがまだありません</h2>
+      <div class="card"><h2>${S.busy ? '読み込んでいます…' : 'データがまだありません'}</h2>
       <p class="muted">${API_URL ? '集約データを読み込んでいます。' : '集約用GASのURLが未設定です。'}毎日出力されるダッシュボードのExcel（ME業務ダッシュボード_最新.xlsx など）を開くと、同じ画面で表示できます。</p>
       <button class="btn pri" data-act="xlsx">${IC.file}Excelを開く</button></div>`;
     drawer(null);
