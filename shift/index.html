@@ -156,6 +156,8 @@
     .cell { height: 34px; position: relative; cursor: pointer; vertical-align: middle; overflow: hidden; }
     .cell:hover { box-shadow: inset 0 0 0 2px var(--accent); }
     .cell .l { display: block; font-size: 11px; font-weight: 700; line-height: 1.2; white-space: nowrap; overflow: hidden; }
+    .cell .wt { display: block; font-size: 9px; font-weight: 400; line-height: 1.15; color: var(--muted); white-space: nowrap; overflow: hidden; }
+    .cd .wt { display: block; font-size: 8px; line-height: 1.1; color: var(--muted); white-space: nowrap; overflow: hidden; margin-top: 2px; }
     .cell .nt { display: block; font-size: 8.5px; color: var(--note); line-height: 1.15; white-space: nowrap; overflow: hidden; padding: 0 1px; }
     .cell .ring { display: block; width: 16px; height: 16px; margin: 0 auto; border: 2px solid var(--shuin); border-radius: 50%; transform: rotate(-8deg); }
     .cell .x { position: absolute; top: 0; right: 2px; color: var(--shuin); font-weight: 700; font-size: 10px; line-height: 1; }
@@ -1145,10 +1147,13 @@
     }
 
     /** 表に出す短い表示（空文字なら何も出さない＝通常の日勤） */
-    function shortMark(c, r) {
+    function shortMark(c, r, staff) {
       if (c.unknown) return { text: c.rawText, unknown: true };
       if (c.type === 'SPECIAL') return { ring: true };
       if (SHORT[c.type]) return { text: SHORT[c.type] };
+      // 休日の勤務（休日出勤など）と、MEサポーターの勤務日は、文字を出さずに勤務時間だけを小さく出す
+      const working = ['default', 'rest-default', 'rest', 'pattern', 'custom'].includes(r.kind);
+      if (working && r.workTime && (r.kind === 'rest' || (staff && staff.role === 'MEサポーター'))) return { text: '', time: shortTime(r.workTime) };
       if (r.kind === 'default' || r.kind === 'rest-default') return { text: '' };
       if (r.kind === 'custom' && !parsePattern(c.customTime).label) return { text: '時間' };
       return { text: r.patternLabel.slice(0, 2) };
@@ -1403,8 +1408,8 @@
           }
           prevCC = false;
 
-          const mk = shortMark(c, r);
-          let inner = mk.ring ? '<span class="ring"></span>' : mk.text ? `<span class="l"${mk.unknown ? ' style="color:var(--warn)"' : ''}>${esc(mk.text)}</span>` : '';
+          const mk = shortMark(c, r, staff);
+          let inner = mk.ring ? '<span class="ring"></span>' : mk.text ? `<span class="l"${mk.unknown ? ' style="color:var(--warn)"' : ''}>${esc(mk.text)}</span>` : mk.time ? `<span class="wt">${esc(mk.time).replace('-', '<br>')}</span>` : '';
           if (c.note) inner += `<span class="nt">${esc(c.note)}</span>`;
           if (c.isRequest) inner += '<span class="x">×</span>';
           const style = OFF_CODES.includes(c.type) || HALF_AM.concat(HALF_PM, TIME_CODES).includes(c.type)
@@ -1594,9 +1599,9 @@
         offSum += t.offVal;
         workSum += c.type === 'CHILDCARE' ? 0 : t.workVal;
         const r = resolve(staff, day.rest, c);
-        const mk = shortMark(c, r);
+        const mk = shortMark(c, r, staff);
         const cls = ['cd', day.rest ? 'rest' : '', day.red ? 'sun' : day.blue ? 'sat' : '', day.ds === today ? 'today' : ''].filter(Boolean).join(' ');
-        const mark = mk.ring ? '<span class="ring"></span>' : mk.text ? `<span class="l" style="background:${esc(t.bg)};color:${esc(t.color)}">${esc(mk.text)}</span>` : '';
+        const mark = mk.ring ? '<span class="ring"></span>' : mk.text ? `<span class="l" style="background:${esc(t.bg)};color:${esc(t.color)}">${esc(mk.text)}</span>` : mk.time ? `<span class="wt">${esc(mk.time).replace('-', '<br>')}</span>` : '';
         html += `<div class="${cls}" data-mcell="${day.ds}|${esc(staff.id)}"><span class="dn">${day.d}</span>${mark}${c.isRequest ? '<span class="x">×</span>' : ''}${c.note ? '<span class="nd"></span>' : ''}</div>`;
       });
       const tail = (7 - (days[0].dow + days.length) % 7) % 7;
@@ -2143,12 +2148,13 @@
           if (c.type === 'PAID') paid += 1; else if (c.type === 'AM_PAID' || c.type === 'PM_PAID') paid += 0.5;
           work += c.type === 'CHILDCARE' ? 0 : Number(t.workVal) || 0;
           let inner = '', style = '';
-          const mk = shortMark(c, r);
+          const mk = shortMark(c, r, staff);
           if (c.type === 'SPECIAL') { inner = '<span class="plb">〇</span>'; used.add('SPECIAL'); }
           else if (mk.text && SHORT[c.type]) { inner = `<span class="plb">${esc(mk.text)}</span>`; used.add(c.type); }
           else if (mk.text) inner = `<span class="plb">${esc(String(mk.text).slice(0, 3))}</span>`;
           // 時間の指定がある日は時間も小さく出す（通常の勤務時間の日は出さない）
           const tm = TIME_CODES.includes(c.type) ? (c.type === 'HOUR_PAID' ? r.offTime : r.workTime)
+            : mk.time ? r.workTime
             : (r.kind === 'custom' || r.kind === 'pattern' || r.kind === 'rest' || r.kind === 'special') && r.workTime && r.workTime !== pA.time ? r.workTime : '';
           if (tm) {
             const mm = String(tm).match(/(\d{1,2}:\d{2})-(\d{1,2}:\d{2})/);
