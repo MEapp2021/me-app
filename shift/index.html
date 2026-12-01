@@ -453,8 +453,8 @@
     /* ---------- 印刷・PDF用の勤務表 ---------- */
     @media print {
       body > *:not(#printArea) { display: none !important; }
-      body { background: #fff !important; margin: 0; }
-      #printArea { display: block; color: #111; font-family: "BIZ UDPGothic", "Hiragino Sans", "Yu Gothic", "Meiryo", sans-serif;
+      html, body { background: #fff !important; margin: 0 !important; padding: 0 !important; width: auto !important; min-width: 0 !important; overflow: visible !important; }
+      #printArea { margin: 0; padding: 0; break-inside: avoid; display: block; color: #111; font-family: "BIZ UDPGothic", "Hiragino Sans", "Yu Gothic", "Meiryo", sans-serif;
         -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     }
     .ps-head { display: flex; align-items: flex-end; justify-content: space-between; border-bottom: 2px solid #0f1b2d; padding-bottom: 2mm; margin-bottom: 2.5mm; }
@@ -2207,6 +2207,20 @@
           ${evs ? `<div class="ps-list"><h3>全体予定</h3>${evs}</div>` : ''}
           ${nts ? `<div class="ps-list"><h3>メモ</h3>${nts}</div>` : ''}</div>`;
     }
+    /* 印刷：プリンターの余白で端が切れないよう、用紙の内側に収まるまで縮める（1枚に収める） */
+    const PRINT_MARGIN = 10; // mm
+    function fitPrint(area, paper) {
+      const [pw, ph] = paper === 'A3' ? [420, 297] : [297, 210];
+      const W = pw - PRINT_MARGIN * 2, H = ph - PRINT_MARGIN * 2 - 2; // 2mm は丸めの余裕
+      area.style.zoom = 1;
+      area.style.width = W + 'mm';
+      area.style.position = 'absolute'; area.style.left = '-99999px'; area.style.display = 'block'; // 寸法を測るため一時的に表示
+      const mm = px => px * 25.4 / 96;
+      const z = Math.min(1, W / mm(area.scrollWidth), H / mm(area.scrollHeight));
+      area.style.position = ''; area.style.left = ''; area.style.display = '';
+      area.style.width = (W / z) + 'mm';
+      area.style.zoom = z.toFixed(4);
+    }
     function exportPdf() {
       const opt = {
         who: document.querySelector('input[name=pdfWho]:checked').value,
@@ -2215,11 +2229,12 @@
       };
       let area = $('printArea');
       if (!area) { area = document.createElement('div'); area.id = 'printArea'; document.body.appendChild(area); }
-      area.innerHTML = `<style>@page { size: ${opt.paper} landscape; margin: 7mm; }</style>` + printSheetHtml(opt);
+      area.innerHTML = `<style>@page { size: ${opt.paper} landscape; margin: ${PRINT_MARGIN}mm; }</style>` + printSheetHtml(opt);
+      fitPrint(area, opt.paper);
       $('pdfDlg').close();
       const oldTitle = document.title;
       document.title = `勤務表_${ym}`;   // PDFのファイル名になる
-      const done = () => { document.title = oldTitle; area.innerHTML = ''; window.removeEventListener('afterprint', done); };
+      const done = () => { document.title = oldTitle; area.innerHTML = ''; area.style.zoom = ''; area.style.width = ''; window.removeEventListener('afterprint', done); };
       window.addEventListener('afterprint', done);
       setTimeout(() => window.print(), 80);
     }
@@ -2283,10 +2298,11 @@
     function viewPrint() {
       let area = $('printArea');
       if (!area) { area = document.createElement('div'); area.id = 'printArea'; document.body.appendChild(area); }
-      area.innerHTML = '<style>@page { size: A4 landscape; margin: 7mm; }</style>' + printSheetHtml(viewOpt());
+      area.innerHTML = `<style>@page { size: A4 landscape; margin: ${PRINT_MARGIN}mm; }</style>` + printSheetHtml(viewOpt());
+      fitPrint(area, 'A4');
       const old = document.title;
       document.title = `勤務表_${VYM}`;
-      const done = () => { document.title = old; area.innerHTML = ''; window.removeEventListener('afterprint', done); };
+      const done = () => { document.title = old; area.innerHTML = ''; area.style.zoom = ''; area.style.width = ''; window.removeEventListener('afterprint', done); };
       window.addEventListener('afterprint', done);
       setTimeout(() => window.print(), 80);
     }
