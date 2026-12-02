@@ -1208,10 +1208,15 @@ function groupIndexOf(id) {
   const gs = entryGroups(locItems());
   return gs.findIndex(g => g.items.some(i => i.item_id === id));
 }
+/* 区分は1つだけ開く。ほかに開いている区分は閉じて、その区分の ✓ を登録する */
+function openOnly(gi) {
+  [...S.open].forEach(o => { if (o !== gi) { S.open.delete(o); flushGroup(o); } });
+  S.open.add(gi); S.opened.add(gi);
+}
 function setActive(id) {
   if (S.active && S.active !== id) commitNum(S.active);
   S.sheetAnim = !S.active && !!id;
-  if (id) { const gi = groupIndexOf(id); if (gi >= 0) { S.open.add(gi); S.opened.add(gi); } }
+  if (id) { const gi = groupIndexOf(id); if (gi >= 0 && !S.open.has(gi)) openOnly(gi); }
   S.active = id; renderEntry();
 }
 /* =========================================================
@@ -1496,7 +1501,7 @@ document.addEventListener('click', ev => {
     const gi = +b.dataset.g;
     if (S.active) { commitNum(S.active); S.active = null; }
     if (S.open.has(gi)) { S.open.delete(gi); flushGroup(gi); }   // 閉じたら、その区分の ✓ を登録
-    else { S.open.add(gi); S.opened.add(gi); }
+    else openOnly(gi);   // ほかの区分は自動で閉じる
     renderEntry();
     // 開いた・閉じた区分の見出しが画面の上に見えるように位置を合わせる（下の方で閉じても迷子にならない）
     const el = document.getElementById('g-' + gi);
