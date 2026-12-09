@@ -281,12 +281,16 @@ svg .fc{stroke:var(--muted);stroke-dasharray:3 4;stroke-width:2}
 
 /* 写真の入力欄：画面には出さないが、display:none にはしない（Android で開かないことがあるため） */
 .vh-file{position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0}
-#picSheet{position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center}
-#picSheet .ps-box{background:var(--surface,#fff);color:var(--ink,#1f2933);width:100%;max-width:520px;border-radius:16px 16px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:10px}
-#picSheet b{font-size:16px}
-#picSheet .ps-btn{display:flex;align-items:center;justify-content:center;min-height:52px;border-radius:12px;border:1px solid var(--line,#d5dbe1);background:var(--surface,#fff);color:var(--accent,#24456b);font-size:16px;font-weight:700;cursor:pointer}
-#picSheet .ps-btn.main{background:var(--accent,#24456b);color:#fff;border-color:transparent}
-#picSheet .ps-btn.ghost{color:var(--muted,#6b7580)}
+#failSheet .fl{max-height:40vh;overflow:auto;font-size:14px}
+#failSheet .fl p{margin:0;padding:6px 0;border-bottom:1px solid var(--line,#d5dbe1)}
+#failSheet .fl small{color:var(--alert,#b42318)}
+#sync.fail{cursor:pointer;background:#fbd9db;color:#8a1c14;border-radius:99px;padding:3px 9px;opacity:1;font-weight:700}
+#picSheet,#failSheet{position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center}
+#picSheet .ps-box,#failSheet .ps-box{background:var(--surface,#fff);color:var(--ink,#1f2933);width:100%;max-width:520px;border-radius:16px 16px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:10px}
+#picSheet b,#failSheet b{font-size:16px}
+#picSheet .ps-btn,#failSheet .ps-btn{display:flex;align-items:center;justify-content:center;min-height:52px;border-radius:12px;border:1px solid var(--line,#d5dbe1);background:var(--surface,#fff);color:var(--accent,#24456b);font-size:16px;font-weight:700;cursor:pointer}
+#picSheet .ps-btn.main,#failSheet .ps-btn.main{background:var(--accent,#24456b);color:#fff;border-color:transparent}
+#picSheet .ps-btn.ghost,#failSheet .ps-btn.ghost{color:var(--muted,#6b7580)}
 #picSheet small{font-size:12.5px;color:var(--muted,#6b7580);line-height:1.5}
 </style>
 </head>
@@ -402,9 +406,13 @@ function call(action, payload = {}) {
       .withSuccessHandler(r => { try { res(unwrap(r)); } catch (e) { rej(e); } })
       .withFailureHandler(rej).api(req));
   }
-  return fetch(S.apiUrl, {
-    method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(req)
-  }).then(r => r.json()).then(unwrap);
+  // 返事が来ないまま止まらないよう、時間を区切る（電波が弱い・戻った直後などに固まるのを防ぐ）
+  const ctl = window.AbortController ? new AbortController() : null;
+  const limit = action === 'sync' ? 90000 : 45000;
+  const timer = ctl ? setTimeout(() => ctl.abort(), limit) : null;
+  return fetch(S.apiUrl, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(req), signal: ctl ? ctl.signal : undefined })
+    .then(r => r.json()).then(unwrap)
+    .finally(() => { if (timer) clearTimeout(timer); });
 }
 
 /* =========================================================
@@ -412,7 +420,7 @@ function call(action, payload = {}) {
  *  ・操作はまず端末の送信箱に入れて画面に即反映 → 裏でまとめて送信
  *  ・通信できなければ端末に残して自動で再送
  * ======================================================= */
-const OB = { ops: [], busy: false, timer: null };
+const OB = { ops: [], busy: false, timer: null, since: 0, failed: [] };
 const SENT = [];
 /* 一時保存の場所：IndexedDB（数百MB。数日分の記録と写真をためられる）。使えない端末では localStorage（約5MB） */
 const IDB = {
@@ -442,6 +450,7 @@ async function loadOutbox() {
   if (useIdb && old.length) { try { localStorage.removeItem('rnd_outbox'); localStorage.removeItem('rnd_queue'); } catch (e) { } }
   ops.forEach(o => delete o.inflight);
   OB.ops = ops;
+  OB.failed = store.get('failed', []);
   if (old.length) saveOutbox();
 }
 let saveChain = Promise.resolve();
@@ -479,11 +488,49 @@ function applyOp(op) {
 }
 const findItem = id => S.data && S.data.items.find(i => i.item_id === id);
 
-function kick(delay) { clearTimeout(OB.timer); OB.timer = setTimeout(drain, delay); updateSync(); }
+function kick(delay) {
+  // 送信中のまま2分以上たっていたら、止まったとみなしてやり直す
+  if (OB.busy && Date.now() - OB.since > 120000) { OB.ops.forEach(o => delete o.inflight); OB.busy = false; }
+  clearTimeout(OB.timer); OB.timer = setTimeout(drain, delay); updateSync();
+}
+// 未送信が残っている間は、30秒ごとに送り直す（「通信が戻った」の合図が来ない端末もあるため）
+setInterval(() => { if (OB.ops.length && document.visibilityState === 'visible') kick(0); }, 30000);
+/* 送れなかった記録は消さずに残し、上の表示から送り直せるようにする */
+function keepFailed(batch, failed) {
+  failed.forEach(r => {
+    const o = batch.find(x => x.id === r.id);
+    if (o) { const c = Object.assign({}, o, { error: r.error || '', failedAt: Date.now() }); delete c.inflight; OB.failed.push(c); }
+  });
+  OB.failed = OB.failed.slice(-200);
+  if (!store.set('failed', OB.failed)) store.set('failed', OB.failed.filter(o => o.type !== 'photo'));
+}
+function showFailed() {
+  if (!OB.failed.length) return;
+  const old = document.getElementById('failSheet'); if (old) old.remove();
+  const el = document.createElement('div');
+  el.id = 'failSheet';
+  const kind = o => o.type === 'photo' ? '写真' : o.type === 'delete' ? '取り消し' : o.type === 'bank' ? '本数' : '記録';
+  el.innerHTML = `<div class="ps-box" role="dialog" aria-label="送れなかった記録">
+      <b>送れなかった記録 ${OB.failed.length}件</b>
+      <div class="fl">${OB.failed.slice(-8).map(o => `<p>${esc(o.date || '')}　${esc(o.location || '')}　${kind(o)}<br><small>${esc(o.error || '')}</small></p>`).join('')}</div>
+      <button type="button" class="ps-btn main" data-fs="retry">もう一度送る</button>
+      <button type="button" class="ps-btn" data-fs="drop">送らずに消す</button>
+      <button type="button" class="ps-btn ghost" data-fs="close">閉じる</button>
+    </div>`;
+  el.addEventListener('click', ev => {
+    const b = ev.target.closest('[data-fs]');
+    if (!b && ev.target !== el) return;
+    const a = b ? b.dataset.fs : 'close';
+    if (a === 'retry') { OB.failed.forEach(o => { delete o.error; delete o.failedAt; OB.ops.push(o); }); OB.failed = []; store.set('failed', []); saveOutbox(); kick(0); toast('送り直しています'); }
+    if (a === 'drop') { if (!confirm('送れなかった記録を消します。よろしいですか？')) return; OB.failed = []; store.set('failed', []); updateSync(); }
+    el.remove();
+  });
+  document.body.appendChild(el);
+}
 
 async function drain() {
   if (OB.busy || !OB.ops.length) return;
-  OB.busy = true;
+  OB.busy = true; OB.since = Date.now();
   // 写真は1枚ずつ、記録はまとめて送る
   let batch = [];
   if (OB.ops[0].type === 'photo') batch = [OB.ops[0]];
@@ -497,7 +544,7 @@ async function drain() {
     if (batch.some(o => o.type === 'photo') && (S.view === 'entry' || S.view === 'home')) render();   // 「未送信」の表示を消す
     saveOutbox();
     const failed = res.results.filter(r => !r.ok);
-    if (failed.length) { toast('保存できなかった記録があります：' + failed[0].error); scheduleRefresh(0); }
+    if (failed.length) { keepFailed(batch, failed); toast('送れなかった記録があります：' + failed[0].error + '（上の表示から送り直せます）'); scheduleRefresh(0); }
     OB.busy = false;
     if (OB.ops.length) kick(0); else scheduleRefresh(1500);
   } catch (e) {
@@ -512,7 +559,8 @@ async function drain() {
 function updateSync() {
   const el = document.getElementById('sync');
   const n = OB.ops.length;
-  el.textContent = navigator.onLine === false ? (n ? `オフライン・未送信 ${n}件` : 'オフライン') : (n ? '送信中…' : '');
+  el.textContent = navigator.onLine === false ? (n ? `オフライン・未送信 ${n}件` : 'オフライン') : (n ? `送信中…（残り ${n}件）` : OB.failed.length ? `送れなかった記録 ${OB.failed.length}件 ›` : '');
+  el.classList.toggle('fail', !n && OB.failed.length > 0);
 }
 
 /* 送信が終わったら、他の人の入力や予測を取り込む（入力中は邪魔しない） */
@@ -769,6 +817,8 @@ const onPhotoChange = async ev => {
   } catch (e) { toast(e.message); }
 };
 ['photoInput', 'photoPick'].forEach(id => document.getElementById(id).addEventListener('change', onPhotoChange));
+// Android でカメラが開いてすぐ取り消しになった（カメラが許可されていない等）ときは、写真を選ぶボタンを出す
+document.getElementById('photoInput').addEventListener('cancel', () => { if (/Android/i.test(navigator.userAgent)) showPicSheet(); });
 
 /* 写真ボタン：カメラを開く。Android でカメラが開かなかったときは、指で直接押せるボタンを出す
  *  （端末やブラウザによっては、見えない入力欄をプログラムから押しても開かないことがあるため） */
@@ -795,7 +845,7 @@ function showPicSheet() {
       <label for="photoInput" class="ps-btn main">カメラで撮る</label>
       <label for="photoPick" class="ps-btn">保存した写真から選ぶ</label>
       <button type="button" class="ps-btn ghost" data-ps="close">やめる</button>
-      <small>それでも開かないときは、Chrome でこのページを開いてください。LINE などのアプリの中で開くと、写真が使えないことがあります。</small>
+      <small>カメラが開かないときは、タブレットの「カメラ」アプリで先に撮ってから「保存した写真から選ぶ」を押してください。端末の設定で Chrome のカメラを許可すると、ここから直接撮れるようになります。</small>
     </div>`;
   el.addEventListener('click', ev => { if (ev.target === el || ev.target.closest('[data-ps="close"]') || ev.target.closest('label')) setTimeout(closePicSheet, 50); });
   document.body.appendChild(el);
@@ -1347,6 +1397,8 @@ document.addEventListener('visibilitychange', () => {
   load(true);
 });
 window.addEventListener('online', () => kick(0));
+window.addEventListener('pageshow', () => kick(0));
+document.getElementById('sync').addEventListener('click', showFailed);
 window.addEventListener('offline', updateSync);
 
 /* 起動：キャッシュで即表示 → 裏で最新を取得。毎回、点検者の選択から */
