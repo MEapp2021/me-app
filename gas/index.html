@@ -394,6 +394,16 @@ main.wide{max-width:600px}
   .p-note{font-size:8.5pt;margin-top:3mm}
 }
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+
+/* 写真の入力欄：画面には出さないが、display:none にはしない（Android で開かないことがあるため） */
+.vh-file{position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0}
+#picSheet{position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center}
+#picSheet .ps-box{background:var(--surface,#fff);color:var(--ink,#1f2933);width:100%;max-width:520px;border-radius:16px 16px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:10px}
+#picSheet b{font-size:16px}
+#picSheet .ps-btn{display:flex;align-items:center;justify-content:center;min-height:52px;border-radius:12px;border:1px solid var(--line,#d5dbe1);background:var(--surface,#fff);color:var(--accent,#24456b);font-size:16px;font-weight:700;cursor:pointer}
+#picSheet .ps-btn.main{background:var(--accent,#24456b);color:#fff;border-color:transparent}
+#picSheet .ps-btn.ghost{color:var(--muted,#6b7580)}
+#picSheet small{font-size:12.5px;color:var(--muted,#6b7580);line-height:1.5}
 </style>
 </head>
 <body>
@@ -408,7 +418,8 @@ main.wide{max-width:600px}
   <button class="who" id="who" data-act="who" hidden></button>
 </header>
 <main id="app"></main>
-<input type="file" id="photoInput" accept="image/*" capture="environment" hidden>
+<input type="file" id="photoInput" accept="image/*" capture="environment" class="vh-file" tabindex="-1" aria-hidden="true">
+<input type="file" id="photoPick" accept="image/*" class="vh-file" tabindex="-1" aria-hidden="true">
 <div id="toast" role="status"></div>
 
 <script>
@@ -842,7 +853,8 @@ function compress(file) {
     img.src = url;
   });
 }
-document.getElementById('photoInput').addEventListener('change', async ev => {
+const onPhotoChange = async ev => {
+  closePicSheet();
   const f = ev.target.files && ev.target.files[0];
   ev.target.value = '';
   if (!f) return;
@@ -858,7 +870,40 @@ document.getElementById('photoInput').addEventListener('change', async ev => {
     toast('写真を保存しました');
     if (S.view === 'entry') renderEntry();
   } catch (e) { toast(e.message); }
-});
+};
+['photoInput', 'photoPick'].forEach(id => document.getElementById(id).addEventListener('change', onPhotoChange));
+
+/* 写真ボタン：カメラを開く。Android でカメラが開かなかったときは、指で直接押せるボタンを出す
+ *  （端末やブラウザによっては、見えない入力欄をプログラムから押しても開かないことがあるため） */
+function openCamera() {
+  const inp = document.getElementById('photoInput');
+  if (!/Android/i.test(navigator.userAgent)) { inp.click(); return; }
+  let moved = false;
+  const mark = () => { moved = true; };
+  window.addEventListener('blur', mark);
+  document.addEventListener('visibilitychange', mark);
+  try { inp.click(); } catch (err) { /* 下で案内を出す */ }
+  setTimeout(() => {
+    window.removeEventListener('blur', mark);
+    document.removeEventListener('visibilitychange', mark);
+    if (!moved && document.visibilityState === 'visible') showPicSheet();
+  }, 1800);
+}
+function showPicSheet() {
+  closePicSheet();
+  const el = document.createElement('div');
+  el.id = 'picSheet';
+  el.innerHTML = `<div class="ps-box" role="dialog" aria-label="写真">
+      <b>写真を追加</b>
+      <label for="photoInput" class="ps-btn main">カメラで撮る</label>
+      <label for="photoPick" class="ps-btn">保存した写真から選ぶ</label>
+      <button type="button" class="ps-btn ghost" data-ps="close">やめる</button>
+      <small>それでも開かないときは、Chrome でこのページを開いてください。LINE などのアプリの中で開くと、写真が使えないことがあります。</small>
+    </div>`;
+  el.addEventListener('click', ev => { if (ev.target === el || ev.target.closest('[data-ps="close"]') || ev.target.closest('label')) setTimeout(closePicSheet, 50); });
+  document.body.appendChild(el);
+}
+function closePicSheet() { const el = document.getElementById('picSheet'); if (el) el.remove(); }
 
 /* ---- 写真付きメール（v3.8） ---- */
 const MAILICON = SVG('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3.5 6.5l8.5 6.5 8.5-6.5"/>');
@@ -1469,7 +1514,7 @@ document.addEventListener('click', ev => {
     if ((S.mail.shots.length || S.mail.picks.size) && !confirm('メールは送られていません。戻りますか？')) return;
     S.mail = null; S.view = 'entry'; render();
   }
-  else if (act === 'mailShot') { keepMailText(); document.getElementById('photoInput').click(); }
+  else if (act === 'mailShot') { keepMailText(); openCamera(); }
   else if (act === 'mailDel') { keepMailText(); S.mail.shots = S.mail.shots.filter(p => p.key !== b.dataset.k); renderMail(); }
   else if (act === 'mailPick') { keepMailText(); const k = b.dataset.k; S.mail.picks.has(k) ? S.mail.picks.delete(k) : S.mail.picks.add(k); renderMail(); }
   else if (act === 'mailSend') sendMail();
@@ -1536,7 +1581,7 @@ document.addEventListener('click', ev => {
   else if (act === 'photo') {
     S.note = (document.getElementById('f-note') || {}).value ?? S.note;
     S.photoTarget = b.dataset.id || '';
-    document.getElementById('photoInput').click();
+    openCamera();
   }
   else if (act === 'view') viewPhoto(b.dataset.key);
   else if (act === 'save') {
