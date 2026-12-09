@@ -3,7 +3,7 @@
  *   → ネットがあるときは常に最新版、ないときは前回の画面で起動
  * ・GASへの通信（記録の送信）はここでは扱わない（送信箱が担当）
  * 画面のファイルを大きく変えたときは VERSION を上げる */
-const VERSION = 'blood-v1';
+const VERSION = 'blood-v2';
 const FILES = ['./', './index.html'];
 
 self.addEventListener('install', e => {
