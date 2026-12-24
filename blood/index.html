@@ -87,6 +87,7 @@ main.with-sheet{padding-bottom:calc(env(safe-area-inset-bottom,0px) + 360px)}
 .swap details{margin:4px 0 0 28px;font-size:12px;color:var(--muted)}
 .swap summary{cursor:pointer;color:var(--accent);font-weight:600;padding:2px 0}
 .swap .sw-d{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;margin-top:4px}
+.sw-d small{display:block;font-size:11px;color:var(--muted);font-weight:400}
 .swap .sw-d b{color:var(--ink)}
 .swap .sw-b{display:flex;gap:8px;margin:9px 0 0 28px}
 .swap .sw-b button{height:40px;padding:0 16px;border-radius:10px;font-weight:700}
@@ -285,13 +286,21 @@ svg .fc{stroke:var(--muted);stroke-dasharray:3 4;stroke-width:2}
 #failSheet .fl p{margin:0;padding:6px 0;border-bottom:1px solid var(--line,#d5dbe1)}
 #failSheet .fl small{color:var(--alert,#b42318)}
 #sync.fail{cursor:pointer;background:#fbd9db;color:#8a1c14;border-radius:99px;padding:3px 9px;opacity:1;font-weight:700}
-#picSheet,#failSheet{position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center}
-#picSheet .ps-box,#failSheet .ps-box{background:var(--surface,#fff);color:var(--ink,#1f2933);width:100%;max-width:520px;border-radius:16px 16px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:10px}
-#picSheet b,#failSheet b{font-size:16px}
-#picSheet .ps-btn,#failSheet .ps-btn{display:flex;align-items:center;justify-content:center;min-height:52px;border-radius:12px;border:1px solid var(--line,#d5dbe1);background:var(--surface,#fff);color:var(--accent,#24456b);font-size:16px;font-weight:700;cursor:pointer}
-#picSheet .ps-btn.main,#failSheet .ps-btn.main{background:var(--accent,#24456b);color:#fff;border-color:transparent}
-#picSheet .ps-btn.ghost,#failSheet .ps-btn.ghost{color:var(--muted,#6b7580)}
-#picSheet small{font-size:12.5px;color:var(--muted,#6b7580);line-height:1.5}
+.logon{position:relative;overflow:hidden;display:flex;align-items:center;gap:10px;margin:0 0 10px;padding:10px 14px;border-radius:14px;background:var(--surface);border:1px solid var(--line);user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:manipulation}
+.logon .lg-k{font-size:13px;color:var(--muted);font-weight:700}
+.logon .lg-v{flex:1;font-size:24px;letter-spacing:.08em;color:var(--ink);font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+.logon .lg-none{font-size:15px;color:var(--muted);letter-spacing:0;font-family:inherit}
+.logon .lg-h{font-size:11.5px;color:var(--muted)}
+.logon .lg-bar{position:absolute;left:0;bottom:0;height:3px;width:0;background:var(--accent)}
+.logon.hold .lg-bar{width:100%;transition:width .8s linear}
+#logonSheet input{font-size:22px;padding:12px;border-radius:10px;border:1px solid var(--line,#d5dbe1);background:var(--bg,#fff);color:var(--ink,#1f2933);letter-spacing:.06em;font-family:ui-monospace,Menlo,monospace}
+#picSheet,#failSheet,#logonSheet{position:fixed;inset:0;z-index:100;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center}
+#picSheet .ps-box,#failSheet .ps-box,#logonSheet .ps-box{background:var(--surface,#fff);color:var(--ink,#1f2933);width:100%;max-width:520px;border-radius:16px 16px 0 0;padding:16px 16px calc(16px + env(safe-area-inset-bottom,0px));display:flex;flex-direction:column;gap:10px}
+#picSheet b,#failSheet b,#logonSheet b{font-size:16px}
+#picSheet .ps-btn,#failSheet .ps-btn,#logonSheet .ps-btn{display:flex;align-items:center;justify-content:center;min-height:52px;border-radius:12px;border:1px solid var(--line,#d5dbe1);background:var(--surface,#fff);color:var(--accent,#24456b);font-size:16px;font-weight:700;cursor:pointer}
+#picSheet .ps-btn.main,#failSheet .ps-btn.main,#logonSheet .ps-btn.main{background:var(--accent,#24456b);color:#fff;border-color:transparent}
+#picSheet .ps-btn.ghost,#failSheet .ps-btn.ghost,#logonSheet .ps-btn.ghost{color:var(--muted,#6b7580)}
+#picSheet small,#logonSheet small{font-size:12.5px;color:var(--muted,#6b7580);line-height:1.5}
 </style>
 </head>
 <body>
@@ -646,6 +655,7 @@ function renderHome() {
   const wards = items.filter(i => i.category_id === 'ward_round');
   const isToday = S.date === todayStr();
   app.innerHTML = `
+    ${logonBox()}
     <div class="datebar">
       <button data-act="prevDay" aria-label="前の日">‹</button>
       <div class="d num">${fmtJP(S.date)}${isToday ? '' : '<span class="past">過去の日付に記録しています</span>'}</div>
@@ -699,6 +709,66 @@ function bgRow(loc, its) {
 
 /* ---- センサーカセットの入れ替え提案（サーバーの カセット入替.gs が作る） ---- */
 const SWAP_IC = SVG('<path d="M7 7h11l-3-3M17 17H6l3 3"/>');
+/* ---------- 血ガス計ログオン パスワード（長押しで変更） ---------- */
+function logonBox() {
+  const lg = S.data && S.data.logon;
+  if (!lg) return '';
+  return `<div class="logon" id="logonBox" role="button" aria-label="血ガス計ログオン パスワード。長押しで変更">
+      <span class="lg-k">血ガス計ログオン</span>
+      <b class="lg-v num">${lg.pw ? esc(lg.pw) : '<span class="lg-none">未設定</span>'}</b>
+      <span class="lg-h">長押しで変更</span>
+      <i class="lg-bar"></i>
+    </div>`;
+}
+const LOGON_HOLD = 800;   // 長押しと判断するまでの時間（ミリ秒）
+let logonTimer = null, logonStart = null;
+document.addEventListener('pointerdown', ev => {
+  const box = ev.target.closest && ev.target.closest('#logonBox');
+  if (!box) return;
+  logonStart = { x: ev.clientX, y: ev.clientY };
+  box.classList.add('hold');
+  clearTimeout(logonTimer);
+  logonTimer = setTimeout(() => { box.classList.remove('hold'); logonStart = null; if (navigator.vibrate) navigator.vibrate(30); openLogonEdit(); }, LOGON_HOLD);
+});
+const logonCancel = () => { clearTimeout(logonTimer); logonStart = null; const b = document.getElementById('logonBox'); if (b) b.classList.remove('hold'); };
+['pointerup', 'pointercancel', 'pointerleave', 'scroll'].forEach(t => document.addEventListener(t, logonCancel, true));
+document.addEventListener('pointermove', ev => { if (logonStart && Math.hypot(ev.clientX - logonStart.x, ev.clientY - logonStart.y) > 12) logonCancel(); });
+document.addEventListener('contextmenu', ev => { if (ev.target.closest && ev.target.closest('#logonBox')) ev.preventDefault(); });
+function openLogonEdit() {
+  if (!S.user) { toast('先に点検者を選んでください'); return; }
+  const lg = (S.data && S.data.logon) || {};
+  const old = document.getElementById('logonSheet'); if (old) old.remove();
+  const el = document.createElement('div');
+  el.id = 'logonSheet';
+  el.innerHTML = `<div class="ps-box" role="dialog" aria-label="ログオン パスワードの変更">
+      <b>血ガス計ログオン パスワードを変更</b>
+      <small>今：${lg.pw ? esc(lg.pw) : '未設定'}${lg.at ? `（${esc(lg.at)} ${esc(lg.by)}）` : ''}</small>
+      <input id="logonIn" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="40" value="${esc(lg.pw || '')}" aria-label="新しいパスワード">
+      <button type="button" class="ps-btn main" data-lg="save">変更する</button>
+      <button type="button" class="ps-btn ghost" data-lg="close">やめる</button>
+      <small>変更すると、すべての端末の表示が変わります。変更した人と日時は記録されます。</small>
+    </div>`;
+  el.addEventListener('click', async ev => {
+    const b = ev.target.closest('[data-lg]');
+    if (!b && ev.target !== el) return;
+    if (!b || b.dataset.lg === 'close') { el.remove(); return; }
+    const pw = document.getElementById('logonIn').value.trim();
+    if (!pw) { toast('パスワードを入力してください'); return; }
+    if (pw === (lg.pw || '')) { el.remove(); return; }
+    b.disabled = true; b.textContent = '保存しています…';
+    try {
+      const r = await call('setLogon', { pw, user: S.user });
+      S.data.logon = r; store.set('cache', S.data);
+      el.remove(); toast('ログオン パスワードを変更しました'); render();
+    } catch (e) {
+      b.disabled = false; b.textContent = '変更する';
+      toast(e.server ? e.message : '通信できないため変更できませんでした。電波のよい所でもう一度試してください');
+    }
+  });
+  document.body.appendChild(el);
+  setTimeout(() => { const i = document.getElementById('logonIn'); if (i) { i.focus(); i.select(); } }, 50);
+}
+
 function swapCards(loc) {
   if (!S.data || S.date !== todayStr()) return '';
   const all = S.data.swaps || [];
@@ -706,7 +776,7 @@ function swapCards(loc) {
   if (!list.length) return loc ? '' : `<div class="swap none">${SVG('<path d="M5 12.5l4.5 4.5L19 7.5"/>')}<span>今日・明日に行うセンサーカセット・溶液パックの交換はありません</span></div>`;
   return list.map(x => {
     const idx = all.indexOf(x);
-    const rows = (x.devices || []).map(d => `<span>${esc(d.loc)}</span><span><b>${d.spare ? '測定なし（保管）' : d.perDay != null ? `1日約${esc(d.perDay)}回` : '使用ペース不明'}</b>・残約${esc(d.remain)}回・期限${esc(md(d.expiry))}${d.waste > 0 ? `（このままだと約${esc(d.waste)}回余る）` : ''}${d.last ? `・記録 ${esc(d.last)}` : ''}</span>`).join('');
+    const rows = (x.devices || []).map(d => `<span>${esc(d.loc)}${d.partName ? `<small>${esc(d.partName)}</small>` : ''}</span><span><b>${d.spare ? '測定なし（保管）' : d.perDay != null ? `1日約${esc(d.perDay)}回` : '使用ペース不明'}</b>・残約${esc(d.remain)}回・期限${esc(md(d.expiry))}${d.waste > 0 ? `（このままだと約${esc(d.waste)}回余る）` : ''}${d.last ? `・記録 ${esc(d.last)}` : ''}</span>`).join('');
     return `<div class="swap ${x.type === 'trouble' ? 'trouble' : ''}">
       <div class="sw-t">${x.type === 'trouble' ? WARN_IC : SWAP_IC}<span><i class="when">${esc(x.whenLabel || '今日')}</i>${esc(x.message)}</span></div>
       <div class="sw-n">${esc(x.note)}</div>
